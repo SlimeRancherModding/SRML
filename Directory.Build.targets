@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <!-- Finds game assemblies whose hint paths belong to another machine. Appended so that
+         the framework and explicit hint paths win over the libraries shipped with the game. -->
+    <AssemblySearchPaths>$(AssemblySearchPaths);$(GameDir)</AssemblySearchPaths>
+  </PropertyGroup>
+  <!-- Applies to every project that references the game's assemblies. -->
+  <Target Name="ValidateGameReferences" BeforeTargets="ResolveAssemblyReferences">
+    <PropertyGroup>
+      <_ReferenceNames>@(Reference)</_ReferenceNames>
+    </PropertyGroup>
+    <Error Condition="$(_ReferenceNames.Contains('UnityEngine.CoreModule')) and !Exists('$(GameDir)/UnityEngine.CoreModule.dll')" Text="Game assemblies were not found. Set /p:GameRoot=&quot;/path/to/Slime Rancher&quot; or /p:GameDir=&quot;/path/to/Managed&quot;." />
+    <Error Condition="$(_ReferenceNames.Contains('Assembly-CSharp')) and !Exists('$(PublicizedAssemblyPath)')" Text="Publicize Assembly-CSharp.dll first, then set /p:PublicizedAssemblyPath=&quot;/path/to/publicized/Assembly-CSharp.dll&quot;. See README.md." />
+  </Target>
+</Project>

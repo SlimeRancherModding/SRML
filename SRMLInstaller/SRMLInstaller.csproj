@@ -61,25 +61,16 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="FileOperations.cs" />
     <Compile Include="GameFinder.cs" />
     <Compile Include="Patcher.cs" />
+    <Compile Include="ResourceChanges.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
     <None Include="packages.config" />
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="Libs\0Harmony.dll" />
-    <EmbeddedResource Include="Libs\INIFileParser.dll" />
-    <EmbeddedResource Include="Libs\Newtonsoft.Json.dll" />
-    <EmbeddedResource Include="Libs\SRML.dll" />
-    <EmbeddedResource Include="Libs\SRML.Editor.dll" />
-    <EmbeddedResource Include="Libs\System.Runtime.Serialization.dll" />
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Include="Libs\SRML.xml" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Import Project="..\packages\Fody.4.2.1\build\Fody.targets" Condition="Exists('..\packages\Fody.4.2.1\build\Fody.targets')" />
@@ -90,14 +81,8 @@
     <Error Condition="!Exists('..\packages\Fody.4.2.1\build\Fody.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Fody.4.2.1\build\Fody.targets'))" />
     <Error Condition="!Exists('..\packages\Costura.Fody.3.3.3\build\Costura.Fody.props')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Costura.Fody.3.3.3\build\Costura.Fody.props'))" />
   </Target>
-  <PropertyGroup>
-    <PreBuildEvent>mkdir "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\SRML.dll" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\SRML.xml" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\Newtonsoft.Json.dll" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\0Harmony.dll" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\SRML.Editor.dll" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\INIFileParser.dll" "$(ProjectDir)Libs\"
-xcopy /Y "$(SolutionDir)SRML\bin\$(ConfigurationName)\System.Runtime.Serialization.dll" "$(ProjectDir)Libs\"</PreBuildEvent>
-  </PropertyGroup>
+  <Import Project="Payload.props" />
+  <ItemGroup>
+    <ProjectReference Include="../SRML/SRML.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
 </Project>

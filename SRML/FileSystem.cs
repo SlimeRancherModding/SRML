@@ -12,8 +12,11 @@ namespace SRML
     public static class FileSystem
     {
         public const string DataPath = "SlimeRancher_Data";
-        public static string ModPath = "SRML/Mods";
-        public static string LibPath = "SRML/Libs";
+        public static string ModPath = Path.Combine(GamePath, "SRML", "Mods");
+        public static string LibPath = Path.Combine(GamePath, "SRML", "Libs");
+
+        // Assembly.Location is empty when a preloader loads assemblies from memory.
+        internal static string GamePath => Path.GetDirectoryName(Application.dataPath);
 
         /// <summary>
         /// Checks if a path exists and creates it if it doesn't

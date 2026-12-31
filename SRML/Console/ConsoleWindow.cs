@@ -41,7 +41,7 @@ namespace SRML.Console
         // STYLE CONTROL
         private static GUIStyle textArea;
         private static GUIStyle window;
-        private static readonly Font consoleFont = Font.CreateDynamicFontFromOSFont(new string[] { "Lucida Console", "Monaco" }, 13);
+        private static readonly Font consoleFont = Font.CreateDynamicFontFromOSFont(new string[] { "Lucida Console", "Monaco", "DejaVu Sans Mono", "Liberation Mono", "monospace" }, 13);
 
         // DESIGN VARIABLES
         private static Vector2 oldRes = new Vector2(Screen.width, Screen.height);

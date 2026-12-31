@@ -17,7 +17,7 @@ namespace SampleMod
         // Called before GameContext.Awake
         // this is where you want to register stuff (like custom enum values or identifiable id's)
         // and patch anything you want to patch with harmony
-        public void PreLoad()
+        public override void PreLoad()
         {
             Debug.Log("We did it!");
             HarmonyPatcher.GetInstance().PatchAll(Assembly.GetExecutingAssembly());
