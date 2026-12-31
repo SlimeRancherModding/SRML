@@ -18,7 +18,7 @@ namespace SRML.Console
         public const int HISTORY = 10; // NUMBER OF COMMANDS TO KEEP ON HISTORY
 
         // LOG STUFF
-        internal static string unityLogFile = Path.Combine(Main.StorageProvider.SavePath(), "Player.log");
+        internal static string unityLogFile = Application.consoleLogPath;
         internal static string srmlLogFile = Path.Combine(Main.StorageProvider.SavePath(), "SRML/srml.log");
         internal static readonly Console console = new Console();
         private static ConsoleInstance srmlInstance = new ConsoleInstance("SRML");

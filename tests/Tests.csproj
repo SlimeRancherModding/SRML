@@ -1,0 +1,21 @@
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)/$(MSBuildToolsVersion)/Microsoft.Common.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <StartupObject>InstallerTests</StartupObject>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <OutputPath>bin/</OutputPath>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="Mono.Cecil"><HintPath>../packages/Mono.Cecil.0.10.3/lib/net40/Mono.Cecil.dll</HintPath></Reference>
+    <Compile Include="InstallerTests.cs" />
+    <Compile Include="../SRMLInstaller/FileOperations.cs" />
+    <Compile Include="../SRMLInstaller/GameFinder.cs" />
+    <Compile Include="../SRMLInstaller/Patcher.cs" />
+    <Compile Include="../tools/Publicize/Publicize.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)/Microsoft.CSharp.targets" />
+</Project>

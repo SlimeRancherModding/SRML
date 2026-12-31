@@ -13,12 +13,15 @@ namespace SRMLInstaller
     class Patcher : IDisposable
     {
         private AssemblyDefinition curAssembly;
+        private DefaultAssemblyResolver resolver;
         private MethodDefinition target;
         private MethodReference methodToPatchIn;
         private String filename;
+        public bool WasPatched { get; }
         public Patcher(String filename,MethodReference methodToPatchIn)
         {
             Init(filename);
+            WasPatched = IsPatched();
             this.methodToPatchIn = methodToPatchIn;
             this.filename = filename;
         }
@@ -27,7 +30,7 @@ namespace SRMLInstaller
         {
             try
             {
-                var resolver = new DefaultAssemblyResolver();
+                resolver = new DefaultAssemblyResolver();
                 resolver.AddSearchDirectory(Path.GetDirectoryName(filename));
                 curAssembly = AssemblyDefinition.ReadAssembly(filename,new ReaderParameters() { AssemblyResolver = resolver});
             }
@@ -44,32 +47,46 @@ namespace SRMLInstaller
             return curAssembly.MainModule.GetType("GameContext").Methods.First((x) => x.Name == "Awake");
         }
 
+        // LoadSRML is the name used by older installers.
+        static bool IsLoaderMethod(MethodReference method) => method.Name == "LoadSRModLoader" || method.Name == "LoadSRML";
+
         public bool IsPatched()
         {
-            return target.Body.Instructions[0].OpCode == OpCodes.Call && target.Body.Instructions[0].Operand is MethodReference methRef && (methRef.Name=="LoadSRModLoader" || methRef.Name=="PreLoad");
+            return target.Body.Instructions[0].OpCode == OpCodes.Call && target.Body.Instructions[0].Operand is MethodReference method &&
+                (method.Name == "PreLoad" && method.DeclaringType.FullName == "SRML.Main" ||
+                 IsLoaderMethod(method) && method.DeclaringType.FullName == target.DeclaringType.FullName);
         }
 
-        public void RemoveOldPatch()
+        static TypeReference CoreType(ModuleDefinition module, string ns, string name, bool valueType = false)
         {
-            if(target.Body.Instructions[0].Operand is MethodReference h&&h.Name=="LoadSRML") target.Body.GetILProcessor().Remove(target.Body.Instructions[0]);
-            if (target.DeclaringType.Methods.FirstOrDefault((x) => x.Name == "LoadSRML") is MethodDefinition d)
-            {
-                target.DeclaringType.Methods.Remove(d);
-            }
+            return new TypeReference(ns, name, module, module.TypeSystem.CoreLibrary, valueType);
         }
 
-        IEnumerable<Instruction> GetLoadingInstructions(ILProcessor proc,ModuleDefinition def)
+        static MethodReference StaticMethod(TypeReference type, string name, TypeReference result, params TypeReference[] parameters)
         {
+            var method = new MethodReference(name, result, type);
+            foreach (var parameter in parameters) method.Parameters.Add(new ParameterDefinition(parameter));
+            return method;
+        }
+
+        IEnumerable<Instruction> GetLoadingInstructions(ILProcessor proc,ModuleDefinition def,TypeReference application)
+        {
+            // References must use the game's core library, even when this installer
+            // runs on modern .NET or as native code rather than under Mono.
+            var assembly = CoreType(def, "System.Reflection", "Assembly");
+            var path = CoreType(def, "System.IO", "Path");
+            var directory = CoreType(def, "System.IO", "Directory");
+            // Assembly.Location is empty when a preloader loads the game from memory,
+            // so ask Unity for the data directory instead.
+            yield return proc.Create(OpCodes.Call, StaticMethod(application, "get_dataPath", def.TypeSystem.String));
+            yield return proc.Create(OpCodes.Call, StaticMethod(path, "GetDirectoryName", def.TypeSystem.String, def.TypeSystem.String));
             yield return proc.Create(OpCodes.Ldstr, "SRML/Libs");
+            yield return proc.Create(OpCodes.Call, StaticMethod(path, "Combine", def.TypeSystem.String, def.TypeSystem.String, def.TypeSystem.String));
             yield return proc.Create(OpCodes.Ldstr, "*.dll");
             yield return proc.Create(OpCodes.Ldc_I4_1);
+            yield return proc.Create(OpCodes.Call, StaticMethod(directory, "GetFiles", new ArrayType(def.TypeSystem.String),
+                def.TypeSystem.String, def.TypeSystem.String, CoreType(def, "System.IO", "SearchOption", true)));
 
-            var method = typeof(Directory).GetMethods()
-                .First((x) => x.Name == "GetFiles" && x.GetParameters().Length == 3);
-            var imported = def.ImportReference(method);
-            yield return proc.Create(OpCodes.Call, imported);
-
-                
             yield return proc.Create(OpCodes.Stloc_0);
             yield return proc.Create(OpCodes.Ldc_I4_0);
             yield return proc.Create(OpCodes.Stloc_1);
@@ -79,7 +96,7 @@ namespace SRMLInstaller
             yield return eight;
             yield return proc.Create(OpCodes.Ldloc_1);
             yield return proc.Create(OpCodes.Ldelem_Ref);
-            yield return proc.Create(OpCodes.Call, def.ImportReference(typeof(Assembly).GetMethod("LoadFrom",BindingFlags.Public|BindingFlags.Static,Type.DefaultBinder,new Type[]{typeof(String)},null)));
+            yield return proc.Create(OpCodes.Call, StaticMethod(assembly, "LoadFrom", assembly, def.TypeSystem.String));
             yield return proc.Create(OpCodes.Pop);
             yield return proc.Create(OpCodes.Ldloc_1);
             yield return proc.Create(OpCodes.Ldc_I4_1);
@@ -95,11 +112,8 @@ namespace SRMLInstaller
 
         public MethodDefinition AddLoadMethod()
         {
-            if (target.DeclaringType.Methods.FirstOrDefault((x) => x.Name == "LoadSRModLoader") is MethodDefinition d
-            ) return d;
-
             var method = new MethodDefinition("LoadSRModLoader", MethodAttributes.Public|MethodAttributes.Static,target.Module.TypeSystem.Void);
-            method.Body.Variables.Add(new VariableDefinition(curAssembly.MainModule.ImportReference(typeof(string[]))));
+            method.Body.Variables.Add(new VariableDefinition(new ArrayType(curAssembly.MainModule.TypeSystem.String)));
             method.Body.Variables.Add(new VariableDefinition(curAssembly.MainModule.TypeSystem.Int32));
             var proc = method.Body.GetILProcessor();
             var maincall = target.Body.GetILProcessor().Create(OpCodes.Call, curAssembly.MainModule.ImportReference(methodToPatchIn));
@@ -117,9 +131,9 @@ namespace SRMLInstaller
             var ret = proc.Create(OpCodes.Ret);
             var leave = proc.Create(OpCodes.Leave, ret);
 
-            var mainret = proc.Create(OpCodes.Ret);
+            var mainret = proc.Create(OpCodes.Leave, ret);
 
-            foreach (var v in GetLoadingInstructions(proc,curAssembly.MainModule))
+            foreach (var v in GetLoadingInstructions(proc,curAssembly.MainModule,quitreference))
             {
                 proc.Append(v);
             }
@@ -139,7 +153,7 @@ namespace SRMLInstaller
                 TryEnd = onfailwrite,
                 HandlerStart = onfailwrite,
                 HandlerEnd = ret,
-                CatchType = curAssembly.MainModule.ImportReference(typeof(Exception)),
+                CatchType = CoreType(curAssembly.MainModule, "System", "Exception"),
             };
             
 
@@ -153,21 +167,25 @@ namespace SRMLInstaller
 
         public void Patch()
         {
-            RemoveOldPatch();
+            Unpatch();
             var proc = target.Body.GetILProcessor();
             proc.InsertBefore(target.Body.Instructions[0],proc.Create(OpCodes.Call,AddLoadMethod()));
 
         }
 
-        public void Unpatch()
+        // Returns whether there was anything to remove.
+        bool Unpatch()
         {
-            if(target.Body.Instructions[0].Operand is MethodReference h && h.Name=="LoadSRModLoader")target.Body.GetILProcessor().Remove(target.Body.Instructions[0]);
-            if (target.DeclaringType.Methods.FirstOrDefault((x) => x.Name == "LoadSRModLoader") is MethodDefinition d)
+            bool changed = false;
+            var processor = target.Body.GetILProcessor();
+            while (IsPatched())
             {
-                target.DeclaringType.Methods.Remove(d);
+                processor.Remove(target.Body.Instructions[0]);
+                changed = true;
             }
-
-            RemoveOldPatch();
+            foreach (var method in target.DeclaringType.Methods.Where(IsLoaderMethod).ToArray())
+                changed |= target.DeclaringType.Methods.Remove(method);
+            return changed;
         }
 
         bool CheckOrDelete(String path)
@@ -183,54 +201,86 @@ namespace SRMLInstaller
             Console.WriteLine("Aborting...");
             return false;
         }
+
+        string SiblingPath(string suffix) => Path.Combine(Path.GetDirectoryName(filename),
+            Path.GetFileNameWithoutExtension(filename) + suffix + ".dll");
+
+        // A leftover staged file would block every later unattended run.
+        void ReplaceAssembly(string staged, string backup)
+        {
+            try
+            {
+                curAssembly.Write(staged);
+                Dispose();
+                // Replace the live DLL atomically. A failed replacement leaves it intact.
+                File.Replace(staged, filename, backup);
+            }
+            finally
+            {
+                try { File.Delete(staged); }
+                catch (Exception error) { Console.Error.WriteLine($"Could not delete '{staged}': {error.Message}"); }
+            }
+        }
+
         public void Save()
         {
-            var pathRoot = Path.GetDirectoryName(filename);
-            string patchedname = Path.Combine(pathRoot,
-                Path.GetFileNameWithoutExtension(filename) + "_patched.dll");
-            string oldname = Path.Combine(pathRoot,
-                Path.GetFileNameWithoutExtension(filename) + "_old.dll");
-            if(!CheckOrDelete(patchedname)||!CheckOrDelete(oldname)) throw new Exception("Cannot continue installation while this file exists!");
-            curAssembly.Write(patchedname);
-            Dispose();
-            File.Move(filename,oldname);
-            File.Move(patchedname,filename);
-            
+            string patchedname = SiblingPath("_patched");
+            string oldname = SiblingPath("_old");
+            if (!CheckOrDelete(patchedname)) throw new Exception("Cannot continue installation while this file exists!");
+            string archived = null;
+            if (!WasPatched && File.Exists(oldname))
+            {
+                // Keep an older game's backup without using it for this version.
+                int index = 1;
+                do archived = SiblingPath("_old_" + index++);
+                while (File.Exists(archived) || Directory.Exists(archived));
+                File.Move(oldname, archived);
+            }
+            try
+            {
+                ReplaceAssembly(patchedname, WasPatched ? null : oldname);
+            }
+            catch
+            {
+                if (archived != null && !File.Exists(oldname)) File.Move(archived, oldname);
+                throw;
+            }
+            if (archived != null) Console.WriteLine($"Previous game backup kept at {archived}");
         }
 
         public void Dispose()
         {
             curAssembly?.Dispose();
-            methodToPatchIn?.Module?.Assembly?.Dispose();
+            resolver?.Dispose();
         }
 
         public void Uninstall()
         {
-            var pathRoot = Path.GetDirectoryName(filename);
-            string oldname = Path.Combine(pathRoot,
-                Path.GetFileNameWithoutExtension(filename) + "_old.dll");
-            string patchedname = Path.Combine(pathRoot,
-                Path.GetFileNameWithoutExtension(filename) + "_patched.dll");
-            if (!File.Exists(oldname))
+            string oldname = SiblingPath("_old");
+            string patchedname = SiblingPath("_patched");
+            bool hasBackup = File.Exists(oldname);
+            if (hasBackup)
             {
-                Console.WriteLine($"Couldn't find old {Path.GetFileName(filename)}!");
-                Console.WriteLine("Attempting forceful uninstallation...");
-                Unpatch();
-                if (!CheckOrDelete(patchedname)) throw new Exception();
-                curAssembly.Write(patchedname);
                 Dispose();
-                File.Delete(filename);
-                File.Move(patchedname,filename);
+                Init(oldname);
             }
             else
             {
+                Console.WriteLine($"Couldn't find old {Path.GetFileName(filename)}!");
+                Console.WriteLine("Attempting forceful uninstallation...");
+            }
+            // Backups made by older installers may themselves contain a loader call.
+            // Clean backups are restored byte for byte rather than rewritten.
+            if (!Unpatch() && hasBackup)
+            {
                 Dispose();
-                File.Delete(filename);
-                Init(oldname);
-                Unpatch();
-                curAssembly.Write(filename);
-                Dispose();
-                File.Delete(oldname);
+                File.Replace(oldname, filename, null);
+            }
+            else
+            {
+                if (!CheckOrDelete(patchedname)) throw new Exception("Cannot continue uninstallation while this file exists!");
+                ReplaceAssembly(patchedname, null);
+                if (hasBackup) File.Delete(oldname);
             }
             Console.WriteLine("Unpatching Successful!");
         }

@@ -1,0 +1,13 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Files embedded in both the Windows and the native Linux installer. -->
+  <PropertyGroup>
+    <InstallerPayloadDir Condition="'$(InstallerPayloadDir)' == ''">$(MSBuildThisFileDirectory)../SRML/bin/$(Configuration)</InstallerPayloadDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <InstallerPayload Include="SRML.dll;SRML.xml;SRML.Editor.dll;Newtonsoft.Json.dll;0Harmony.dll;INIFileParser.dll;System.Runtime.Serialization.dll;System.ServiceModel.Internals.dll" />
+    <InstallerPayload Include="SMDiagnostics.dll" Condition="'$(OS)' == 'Windows_NT' or Exists('$(InstallerPayloadDir)/SMDiagnostics.dll')" />
+    <EmbeddedResource Include="@(InstallerPayload->'$(InstallerPayloadDir)/%(Identity)')">
+      <LogicalName>SRMLInstaller.Libs.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>
